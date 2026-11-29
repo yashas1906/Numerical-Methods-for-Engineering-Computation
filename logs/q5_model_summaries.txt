@@ -6,7 +6,7 @@ Q5 model summaries (statsmodels 0.15.0, exact Gaussian MLE via Kalman filter)
 Dep. Variable:                      y   No. Observations:                   70
 Model:                 ARIMA(1, 0, 1)   Log Likelihood                -313.414
 Date:                Sun, 29 Nov 2026   AIC                            634.827
-Time:                        21:35:03   BIC                            643.821
+Time:                        21:46:00   BIC                            643.821
 Sample:                             0   HQIC                           638.400
                                  - 70                                         
 Covariance Type:                  opg                                         
@@ -33,7 +33,7 @@ Warnings:
 Dep. Variable:                      y   No. Observations:                   70
 Model:                 ARIMA(1, 1, 1)   Log Likelihood                -325.003
 Date:                Sun, 29 Nov 2026   AIC                            658.006
-Time:                        21:35:04   BIC                            666.943
+Time:                        21:46:00   BIC                            666.943
 Sample:                             0   HQIC                           661.552
                                  - 70                                         
 Covariance Type:                  opg                                         
@@ -60,7 +60,7 @@ Warnings:
 Dep. Variable:                                y   No. Observations:                   70
 Model:             ARIMA(1, 0, 1)x(0, 1, [], 7)   Log Likelihood                -190.936
 Date:                          Sun, 29 Nov 2026   AIC                            389.872
-Time:                                  21:35:04   BIC                            398.445
+Time:                                  21:46:00   BIC                            398.445
 Sample:                                       0   HQIC                           393.244
                                            - 70                                         
 Covariance Type:                            opg                                         
@@ -87,7 +87,7 @@ Warnings:
 Dep. Variable:                                y   No. Observations:                   53
 Model:             ARIMA(1, 0, 1)x(0, 1, [], 7)   Log Likelihood                -136.771
 Date:                          Sun, 29 Nov 2026   AIC                            281.543
-Time:                                  21:35:04   BIC                            288.857
+Time:                                  21:46:00   BIC                            288.857
 Sample:                                       0   HQIC                           284.283
                                            - 53                                         
 Covariance Type:                            opg                                         
@@ -114,7 +114,7 @@ Warnings:
 Dep. Variable:                                y   No. Observations:                   84
 Model:             ARIMA(1, 0, 1)x(0, 1, [], 7)   Log Likelihood                -234.137
 Date:                          Sun, 29 Nov 2026   AIC                            476.275
-Time:                                  21:35:04   BIC                            485.650
+Time:                                  21:46:00   BIC                            485.650
 Sample:                                       0   HQIC                           480.025
                                            - 84                                         
 Covariance Type:                            opg                                         

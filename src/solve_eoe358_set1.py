@@ -64,12 +64,11 @@ sys.stdout = _Tee(os.path.join(LOG, "run_output.txt"))
 
 
 def find_data_file():
-    """Locate the Q5 record (clean name first, then the downloaded name)."""
-    for name in ("record_1.csv", "record_1(in).csv"):
-        for folder in (ROOT, os.path.join(ROOT, "data")):
-            p = os.path.join(folder, name)
-            if os.path.exists(p):
-                return p
+    """Locate the Q5 record, record_1.csv, in the project root or data/."""
+    for folder in (ROOT, os.path.join(ROOT, "data")):
+        p = os.path.join(folder, "record_1.csv")
+        if os.path.exists(p):
+            return p
     raise FileNotFoundError("record_1.csv not found in project root or data/")
 
 
