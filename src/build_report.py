@@ -282,6 +282,8 @@ if "--no-pdf" not in sys.argv:
         if r.returncode != 0:
             print(r.stdout[-4000:])
             sys.exit("pdflatex failed")
+    over = [ln for ln in open(os.path.join(REP, "report.log"), errors="replace") if ln.startswith("Overfull")]
+    print(f"{len(over)} overfull box(es)" + ("".join("\n  " + ln.strip() for ln in over)))
     # keep only report.tex in report/: the final PDF goes to the project root
     shutil.move(os.path.join(REP, "report.pdf"), os.path.join(ROOT, OUT_PDF))
     for ext in (".aux", ".log", ".out", ".toc"):

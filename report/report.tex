@@ -1,0 +1,802 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=2.2cm,top=2.3cm,bottom=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx,longtable}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{navy}{HTML}{1B2F5B}
+\definecolor{shade}{HTML}{F4F4F4}
+
+\setlength{\emergencystretch}{2.5em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\renewcommand{\arraystretch}{1.12}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small Chanakya University / School of Engineering}
+\rhead{\small EOE358 / Set 1 / 24UG00341}
+\cfoot{\small \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstset{basicstyle=\ttfamily\scriptsize,breaklines=true,columns=fullflexible,
+  frame=single,rulecolor=\color{gray!50},backgroundcolor=\color{shade},
+  numbers=left,numberstyle=\tiny\color{gray},keepspaces=true,showstringspaces=false,
+  keywordstyle=\bfseries,commentstyle=\color{gray!80!black}}
+\lstdefinestyle{log}{numbers=none,language={},keywordstyle={},commentstyle={}}
+
+\begin{document}
+
+%======================================================================
+\begin{titlepage}
+\vspace*{-1.0cm}
+\includegraphics[width=6.2cm]{../assets/chanakya_logo.jpg}\\[2pt]
+{\small Individual practical examination, Academic year 2026--27}
+
+\vspace{1.2cm}
+{\color{navy}\fontsize{22}{27}\selectfont\textbf{Numerical Methods for\\ Engineering Computation}\par}\vspace{6pt}
+{\Large EOE358, Set 1: Stormwater detention basin}\\[4pt]
+{\large Practical examination report}
+
+\vspace{0.8cm}
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}l X@{}}
+\toprule
+Name & Yashas G Hombal \\
+Registration number & 24UG00341 \\
+Set & Set 1 (registration number ends in 1) \\
+My digit $j$ & $j = 4$, so the Q1 target is $D = 218.2656[1+0.002(j-4)] = 218.2656$~m$^3$ \\
+Case & Stormwater detention basin \\
+Software & Python 3.12.0 with NumPy 2.4.6, pandas 3.1.1, statsmodels 0.15.0, Matplotlib 3.10.0 and SciPy 1.15.1 (SciPy only for cross-checks). Report written in \LaTeX{}. \\
+\bottomrule
+\end{tabularx}
+
+\vspace{0.8cm}
+{\large\bfseries Summary and recommendation}\par\smallskip
+My recommendation is that the basin should \textbf{not} go into the design shower at the operating depth I
+found in Q1 (1.1200~m). That depth is within the 1.13~m limit, and both the outlet model and the level
+transmitter passed their checks. The problem shows up in the transient run: when I simulated the 30-minute
+shower, the water level finished above the top of the design storage zone. If the basin is drawn down to about
+1.0212~m before the shower (roughly 24.21~m$^3$ less water), it ends exactly at the limit. If the outlet
+is partly blocked by debris, the starting level would have to come down to 0.8636~m.
+
+Two results drove this recommendation:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt,topsep=2pt]
+\item In Q4 the reference solution ends at $s(30) = 1.3412$~m. The limit is 1.3012~m, so the margin is
+$-$0.0400~m (about 40~mm too high). The numerical error of the solution is around $10^{-8}$~m, so this
+is a property of the basin and the storm, not of the method. With debris it gets worse ($-$0.1121~m).
+\item In Q1 the margin on the starting depth is only 0.0100~m (10~mm). In Q3 I found that a 10~mV offset on the
+level transmitter would account for 7.0~mm of that, so there is very little room for instrument error.
+\end{enumerate}
+
+\vfill
+{\small Every number in this report comes from one run of \texttt{src/solve\_eoe358\_set1.py} (Annexure A). Signed
+margins follow the brief: limit minus prediction for an upper limit and prediction minus limit for a lower limit,
+so a positive margin means the requirement is met.}
+\end{titlepage}
+
+\tableofcontents
+
+\subsection*{Summary of checks}
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Check & Value & Limit & Signed margin \\
+\midrule
+Q1 initial depth $z_*$ & 1.120000~m & 1.13~m (upper) & $+$0.010000~m, met \\
+Q2 held-out discharge error & +0.046801~m$^3$/min & 0.065 (absolute) & +0.018199~m$^3$/min, met \\
+Q3 transmitter check error & +0.011783~V & 0.018~V (absolute) & +0.006217~V, met \\
+Q4 terminal depth (reference) & 1.3412199772~m & 1.3012~m (upper) & \textbf{$-$0.040020~m, not met} \\
+Q4 terminal depth (debris, $0.85M$) & 1.4133114908~m & 1.3012~m (upper) & \textbf{$-$0.112111~m, not met} \\
+Q5 highest forecast day (Fri 27 Nov) & 344.41~m$^3$ & 342.5~m$^3$ (upper) & \textbf{$-$1.91~m$^3$, not met} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\newpage
+%======================================================================
+\section{Q1: Selecting the operating point}
+
+\subsection{Assumption}
+I took the storage formula $Y(z)=35(4z+1.4z^2)$ as an exact description of the basin, which means ignoring any
+sediment on the floor or rounding at the corners. This matters because it makes $f$ a simple convex quadratic
+with a positive slope everywhere in the bracket, so there is exactly one root. It also explains why false position
+behaves the way it does (see 1.5). The downside is that the answer can only be as good as the as-built geometry.
+A 1\,\% error in volume would move the root by about $0.01D/Y'(z_*) \approx 0.0088$~m, which is almost the same
+size as the margin I end up with.
+
+\subsection{Inputs and units}
+Basin length 35~m and bottom width 4~m. My digit is $j=4$, which gives a target volume
+$D=218.2656$~m$^3$. The bracket is $[0.5,1.7]$~m with midpoint $z_m=1.1$~m, and the permitted initial depth is
+1.13~m (an upper limit). All five methods stop when $|f|\le10^{-8}$ or after 150 updates.
+
+\subsection{Method}
+I used the dimensionless residual $f(z)=[Y(z)-D]/D$, whose derivative is $f'(z)=35(4+2.8z)/D$. At the ends of the
+bracket $f(0.5)=-0.623166$ and $f(1.7)=+0.739211$. The signs are opposite, so there is a root in between
+(Figure~\ref{fig:q1curve}). Over the bracket $f'$ goes from 0.865917 to 1.404711 and never reaches zero, which
+means Newton's method will not run into a flat spot.
+
+The five methods I implemented are:
+\begin{itemize}[itemsep=0pt,topsep=2pt]
+\item bisection, which halves the bracket and keeps the half where the sign changes;
+\item false position, $c=b-f(b)(b-a)/[f(b)-f(a)]$, which also keeps a sign-changing bracket;
+\item the secant method from 0.5 and 1.7, $z_{k+1}=z_k-f(z_k)(z_k-z_{k-1})/[f(z_k)-f(z_{k-1})]$;
+\item Newton's method from $z_m$, $z_{k+1}=z_k-f(z_k)/f'(z_k)$;
+\item fixed-point iteration from $z_m$ with $g(z)=z-f(z)/f'(z_m)$, where the slope stays frozen at
+$f'(z_m)=1.1353140394$.
+\end{itemize}
+In every method, one update means one new estimate followed by one check against the stopping rule.
+
+\subsection{Results}
+\begin{table}[H]\centering\small
+\caption{Q1 results for $j=4$, $D=218.2656$~m$^3$. The full iteration traces are in Annexure B.1.}
+\label{tab:q1}
+\begin{tabular}{@{}lcccc@{}}\toprule
+Method & Root $z$ (m) & $|f(z)|$ & Updates & Distance from exact root \\\midrule
+Bisection & 1.119999998808 & $1.36\times10^{-9}$ & 26 & $1.19\times10^{-9}$ \\
+False position & 1.119999991623 & $9.59\times10^{-9}$ & 8 & $8.38\times10^{-9}$ \\
+Secant & 1.119999999997 & $3.53\times10^{-12}$ & 5 & $3.08\times10^{-12}$ \\
+Newton & 1.120000001227 & $1.40\times10^{-9}$ & 2 & $1.23\times10^{-9}$ \\
+Fixed point & 1.120000004958 & $5.67\times10^{-9}$ & 3 & $4.96\times10^{-9}$ \\
+\bottomrule\end{tabular}
+\end{table}
+
+As a check, I solved the quadratic directly: $z=(-4+\sqrt{16+5.6D/35})/2.8=1.120000000000$~m. The number under
+the square root is $50.922496=7.136^2$, so the target was clearly chosen to give exactly 1.12~m. I used the Newton
+result as the operating point, because Newton converged fastest and its result is easy to verify:
+\[
+z_* = 1.120000001227\ \text{m}, \qquad \text{margin} = 1.13 - z_* = 0.010000\ \text{m}.
+\]
+The margin is positive, so the requirement is met. I carried this value forward at full precision into Q3 and Q4.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.94\textwidth]{../figures/fig1_q1_basin_curve.png}
+\caption{(a) Stored volume against depth, with the target volume and the 1.13~m limit. (b) The residual $f$ and
+its derivative, with the sign change at the bracket ends. Plotted values: Annexure B.1.}\label{fig:q1curve}
+\end{figure}
+\begin{figure}[H]\centering
+\includegraphics[width=0.74\textwidth]{../figures/fig2_q1_convergence.png}
+\caption{Residual $|f(z_k)|$ after each update for all five methods (log scale).}\label{fig:q1conv}
+\end{figure}
+
+\textbf{Where two methods start to differ.} Looking at the traces, false position and the secant method give the
+same first two estimates (1.048892655 and then 1.112643240). This makes sense: on the second update the secant
+method happens to use the same two points, 1.7 and 1.0489, that false position is still holding. The paths split
+at update 3. False position has to keep a bracket around the root, so it holds on to 1.7 and gets
+$z_3=1.119247428$, which is still on the low side. The secant method throws 1.7 away and extends a line through
+two points that are both below the root. That gives $z_3=1.120104235$, which overshoots slightly
+($f=+1.19\times10^{-4}$) but is much closer. After that the secant method speeds up
+($1.2\times10^{-4}$, then $1.7\times10^{-7}$, then $3.5\times10^{-12}$). False position only cuts the residual by
+a factor of about 0.1022 each time, because the curve is convex and the right-hand end never moves.
+
+Newton and the fixed-point iteration behave the same way. Both use $f'(z_m)$ on the first step, so their first
+estimate is identical (1.120079096). On the second step Newton recalculates the slope ($f'=1.14433$) and lands on
+1.1200000012 with $|f|=1.4\times10^{-9}$. The fixed-point method keeps the old slope and only reaches 1.1199993731
+($|f|=7.2\times10^{-7}$). Its convergence factor is $|g'(z_*)|=|1-f'(z_*)/f'(z_m)|=$ $7.910\times10^{-3}$. That is
+still linear convergence, but with a small factor, so it needs just one more update than Newton.
+
+\textbf{Hand check of the first Newton update.}
+$Y(1.1)=35(4.4+1.694)=213.2900$~m$^3$, so $f(1.1)=(213.29-218.2656)/218.2656=-0.0227960796$. The slope is
+$f'(1.1)=35(7.08)/218.2656=1.1353140394$. Then $z_1=1.1+4.9756/247.8=1.1+0.0200791=1.1200791$~m, which agrees with
+the program's value of 1.120079096045. SciPy's \texttt{brentq} gives 1.120000000000 (Annexure C.1).
+
+\subsection{Observations}
+\begin{enumerate}[itemsep=2pt,topsep=2pt]
+\item Bisection took 26 updates, false position 8, secant 5, fixed point 3 and Newton
+only 2. The bisection curve in Figure~\ref{fig:q1conv} goes up and down because bisection halves the
+interval, not the residual. The derivative-based methods had an easy start, since $z_m=1.1$ is only 0.02~m from
+the answer. For a smooth storage curve like this one, Newton is clearly the method to use.
+\item All five roots lie within $8.4\times10^{-9}$~m of 1.12~m, while the operating margin is 0.010000~m. The
+error from root finding is therefore about a million times smaller than the margin and has no effect on the
+decision. The margin itself is very small, though: only 0.88\,\% of the limit.
+\end{enumerate}
+
+\subsection{Conclusion}
+I would set the initial depth to $z_*=1.1200$~m. This meets the 1.13~m limit with a margin of 0.0100~m. My
+concern is that 10~mm is about the same as the transmitter error I estimate in Q3, and about the same as a 1\,\%
+error in the storage geometry. The set point should therefore be checked with a calibrated transmitter before it
+is used. As it turns out, Q4 shows that the basin needs to start lower than this anyway.
+
+%======================================================================
+\section{Q2: Commissioning the outlet model}
+
+\subsection{Assumption}
+I assumed that the outlet follows the power law $M(w)=aw^b$ over the whole range of heads, and that the two bench
+readings used for fitting have no error. With two readings and two unknowns the fit is exact (zero residual), so it
+cannot show any measurement noise. The only real test of the model is the third reading, which I held back. Q4
+uses the curve up to 1.41~m. That is inside the 0.7--1.55~m bench range, but the only measured check inside that
+range is at 1.15~m.
+
+\subsection{Inputs and units}
+Head $w$ is in m and discharge in m$^3$/min. The fitting points are $(0.7,\,2.536376)$ and $(1.55,\,8.225444)$,
+and the held-out point is $(1.15,\,5.241319)$. Both solvers start at $(a_0,b_0)=(4.128,1.5466)$ and stop when
+$\|F\|_\infty\le10^{-8}$ or after 100 updates. The allowed error on the held-out reading is 0.065~m$^3$/min.
+
+\subsection{Method}
+The scaled residuals are $F_i=(aw_i^b-y_i)/y_i$. I differentiated these by hand to get the Jacobian:
+\[
+J=\frac{\partial(F_1,F_2)}{\partial(a,b)}=\begin{bmatrix} w_1^b/y_1 & a\,w_1^b\ln w_1/y_1\\ w_2^b/y_2 & a\,w_2^b\ln w_2/y_2\end{bmatrix},
+\qquad
+J(a_0,b_0)=\begin{bmatrix} 0.227099 & -0.334370\\ 0.239446 & 0.433186\end{bmatrix}.
+\]
+Each update solves $J\Delta=-F$ with \texttt{numpy.linalg.solve} and then sets $p\leftarrow p+\Delta$. The
+fixed-point (chord) version keeps using the starting Jacobian $J(a_0,b_0)$. Newton recalculates $J$ at every step.
+At the starting point $F=(-0.062536,\,-0.011567)$.
+
+\subsection{Results}
+\begin{table}[H]\centering\small
+\caption{Q2 residual histories and final parameters. The full traces, including $a$, $b$ and $\Delta$ at every
+step, are in Annexure B.2.}\label{tab:q2}
+\begin{tabular}{@{}ccc@{}}\toprule
+Update & Chord (fixed $J$) & Newton \\\midrule
+0 & $6.25\times10^{-2}$ & $6.25\times10^{-2}$ \\
+1 & $1.27\times10^{-3}$ & $1.27\times10^{-3}$ \\
+2 & $7.01\times10^{-5}$ & $7.48\times10^{-7}$ \\
+3 & $3.47\times10^{-6}$ & $1.42\times10^{-13}$ \\
+4 & $1.77\times10^{-7}$ & -- \\
+5 & $8.94\times10^{-9}$ & -- \\
+\bottomrule\end{tabular}
+\quad
+\begin{tabular}{@{}lll@{}}\toprule
+ & $a$ & $b$ \\\midrule
+Chord (5 updates) & 4.3000003684 & 1.4799996968 \\
+Newton (3 updates) & 4.3000003544 & 1.4799997127 \\
+Direct two-point solution & 4.3000003544 & 1.4799997127 \\
+Newton with $y_2$ raised 1\,\% & 4.31924100 & 1.49251696 \\
+Relative change & $+$0.4475\,\% & $+$0.8458\,\% \\
+\bottomrule\end{tabular}
+\end{table}
+
+Both solvers start from the same Jacobian, so their first correction is identical:
+$\Delta^{(0)}=(0.173488,\,-0.069195)$. They separate from the second update onwards. Newton's residual drops to
+$7.48\times10^{-7}$, while the chord method only gets to $7.01\times10^{-5}$. $a$ and $b$ stayed positive at every iterate. The
+fitted model is
+\[
+M(w)=4.30000\,w^{1.48000}\ \text{m}^3/\text{min}.
+\]
+At the held-out head it predicts $M(1.15)=5.2881$~m$^3$/min, which is 0.0468~m$^3$/min above the
+measurement. The margin is $0.065-|M(1.15)-5.241319|=+0.018199$~m$^3$/min.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.94\textwidth]{../figures/fig3_q2_residuals.png}
+\caption{(a) Residual history for both solvers. (b) The fitted rating curve with the two fitting readings and the
+held-out check.}\label{fig:q2}
+\end{figure}
+
+\subsection{Observations}
+\begin{enumerate}[itemsep=2pt,topsep=2pt]
+\item Newton reached $1.42\times10^{-13}$ in 3 updates. Each step roughly squared the residual
+($1.3\times10^{-3}$, then $7.5\times10^{-7}$, then $1.4\times10^{-13}$), which is what quadratic convergence looks
+like. The chord method took 5 updates because it only reduces the residual by a roughly constant factor of
+0.052 each time. That factor is small because the starting point was already close, so $J(a_0,b_0)$ is a good
+approximation of the Jacobian at the answer. The two methods end within $1.6\times10^{-8}$ of each other, so the
+cheaper chord method would be fine here.
+\item Raising $y_2$ by 1\,\% changed $b$ by $+$0.8458\,\% but $a$ by only $+$0.4475\,\%, so $b$ is about
+1.89 times more sensitive. The reason is visible in the direct formula,
+$\Delta b=\ln(1.01)/\ln(1.55/0.7)=0.01252$. The two heads differ by a factor of only 2.21, so the log in the
+denominator is small and magnifies any error in the data. $a$ only moves through $-\ln(0.7)\,\Delta b$. This
+means the exponent is where the uncertainty sits, and it matters most at the high heads (1.3 to 1.4~m) that Q4
+reaches.
+\end{enumerate}
+
+\subsection{Conclusion}
+I would accept the model $M(w)=4.30000\,w^{1.48000}$, because the held-out error uses 72.0\,\% of the
+tolerance and leaves a margin of +0.0182~m$^3$/min. One thing to note is that the model over-predicts the flow at
+the middle head. Over-predicting outflow is on the unsafe side for freeboard, so the depths in Q4 may be slightly
+too low rather than too high. Before using this curve for storm design, I would take one more bench reading near
+1.3~m. The original fit is used in Q4, as the brief asks.
+
+%======================================================================
+\section{Q3: Verifying the level transmitter}
+
+\subsection{Assumption}
+I treated the five bench readings as independent and equally accurate, with no hysteresis, and I took the
+normalised input $u$ as exact. On that basis, ordinary least squares and leave-one-out (LOO) errors are fair ways
+to judge the fits. The calibration is only valid for $0\le u\le1$ (0.5 to 1.7~m). With only five points, leaving
+one out removes a fifth of the data, and when the left-out point is at either end the refit has to extrapolate.
+
+\subsection{Inputs and units}
+The operating point is $u_*=(z_*-0.5)/1.2=0.5166666677$. The ideal transfer curve is
+$V_n(u)=0.42+2.8\ln(1+0.85u)$~V. The bench readings are at $u=0, 0.25, \ldots, 1$ (in V). The separate check is
+1.6213~V at $u=0.64$, with 0.018~V allowed error. The readout offset to assess is $+0.010$~V.
+
+\subsection{Method}
+\textit{Nominal calibration.} The three nodes are $V_n(0.25)=0.9595161627$, $V_n(0.50)=1.4116810784$ and
+$V_n(0.75)=1.8008779279$~V. For the Lagrange form I evaluated the basis functions at $u_*$, which gave
+$\ell=(-0.031111,\,0.995556,\,0.035556)$. Separately, I built Neville's table with the recurrence
+$Q_{i,j}=[(u_*-u_{i-j})Q_{i,j-1}-(u_*-u_i)Q_{i-1,j-1}]/(u_i-u_{i-j})$. For the error bound I needed the third
+derivative:
+\[
+V_n'''(u)=\frac{2(2.8)(0.85)^3}{(1+0.85u)^3}.
+\]
+This is positive and decreases as $u$ increases, so its largest value on $[0.25,0.75]$ is at the left end:
+$M_3=V_n'''(0.25)=3.43910/1.2125^3=1.929299$.
+
+\textit{Field calibration.} I fitted straight-line and quadratic least-squares curves, solving
+each one with \texttt{numpy.linalg.lstsq}. For each degree I then left each point out in turn, refitted on the other four, and
+predicted the missing point. The LOO-RMSE is $\sqrt{\tfrac15\sum e_i^2}$.
+
+\subsection{Results}
+\textit{Nominal.} Lagrange gives $P_2(u_*)=1.439586543257$~V and Neville gives $Q_{2,2}=1.439586543257$~V. The difference
+of $-2.2\times10^{-16}$~V is only round-off. The true value is $V_n(u_*)=1.4393798803$~V, so the actual interpolation error is
+$2.0666\times10^{-4}$~V. The node product is $|(u_*-0.25)(u_*-0.5)(u_*-0.75)|=$ $1.0370\times10^{-3}$, which gives a bound of
+$B=$ $3.3346\times10^{-4}$~V. The bound holds, and it is 1.61 times the actual error.
+
+\begin{table}[H]\centering\small
+\caption{Q3 leave-one-out prediction errors in mV (prediction minus measurement). The coefficients of every
+refit are in Annexure B.3.}\label{tab:q3}
+\begin{tabular}{@{}cccc@{}}\toprule
+Point left out ($u$) & Measured (V) & Straight line & Quadratic \\\midrule
+0.00 & 0.4221 & +142.95 & +24.95 \\
+0.25 & 0.9422 & $-$43.01 & $-$4.69 \\
+0.50 & 1.4075 & $-$78.25 & $-$16.08 \\
+0.75 & 1.7909 & $-$18.84 & +22.23 \\
+1.00 & 2.1618 & +121.80 & $-$49.07 \\
+\midrule
+\multicolumn{2}{@{}l}{LOO-RMSE (V)} & 0.093379 & \textbf{0.027589} \\
+\multicolumn{2}{@{}l}{RMSE of the full fit (mV)} & 46.1 & 7.9 \\
+\bottomrule\end{tabular}
+\end{table}
+
+\textit{Field.} The straight line is $V=0.47928+1.73124u$ and the quadratic is $V=0.4249514+2.1658686u-0.4346286u^2$.
+The quadratic has the lower LOO-RMSE, so I selected it. It gives $V_{\text{fit}}(u_*)=1.427962$~V and
+$V_{\text{fit}}(0.64)=1.633083$~V. The latter is 11.8~mV above the check reading, so the check margin is
+$0.018-|V_{\text{fit}}(0.64)-1.6213|=+0.006217$~V. The slope of the quadratic at $u_*$ is 1.7168~V per unit of
+$u$, so a $+0.010$~V offset corresponds to $|\Delta z|=1.2\times0.010/1.7168=0.006990$~m.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.94\textwidth]{../figures/fig4_q3_field_calibration.png}
+\caption{(a) Straight-line and quadratic fits with the bench readings, the ideal curve and the independent check.
+(b) Leave-one-out error at each point.}\label{fig:q3}
+\end{figure}
+
+\subsection{Observations}
+\begin{enumerate}[itemsep=2pt,topsep=2pt]
+\item The real interpolation error ($2.0666\times10^{-4}$~V) is about 1.61 times smaller than the bound ($3.3346\times10^{-4}$~V).
+Both are under 0.4~mV, about 2\,\% of the 18~mV tolerance. The bound is loose because $|V_n'''|$ drops by
+59\,\% across $[0.25,0.75]$ and I had to take its largest value. On top of that, $u_*$ sits almost on the middle
+node, where the interpolation error is naturally small. At this operating point, interpolating the ideal curve is
+not a significant source of error.
+\item The quadratic's LOO-RMSE (27.6~mV) is 3.38 times smaller than the straight line's (93.4~mV).
+The line cannot follow the curvature of the log law, so it misses badly at the two ends (+143 and +122~mV). Even
+for the quadratic, most of the LOO error comes from the end point $u=1.00$ (63.3\,\% of the squared
+error, $-$49.07~mV), because leaving it out turns that prediction into an extrapolation. I also noticed that the
+fitted curve sits $-$11.42~mV off the ideal curve at $u_*$, which is about 0.0080~m of depth. That is a reason
+to use the field fit for the readout and not the ideal law.
+\end{enumerate}
+
+\subsection{Conclusion}
+I would keep the quadratic field calibration, since it passes the independent check with a margin of
+6.2~mV. The offset result is the important part, though. A 10~mV offset is equivalent to 7.0~mm of
+depth, which uses up 69.9\,\% of the 10~mm margin from Q1. That alone would not overturn the Q1 decision,
+but an offset of about 0.0143~V or more would. I would therefore do a zero and span check on the transmitter
+at the operating level before the basin is filled to its set point.
+
+%======================================================================
+\section{Q4: Testing the transient requirement}
+
+\subsection{Assumption}
+I assumed that the storage law ($dY/ds=35(4+2.8s)$) and the steady rating curve $M(s)=as^b$, with head equal to
+water depth, hold throughout the shower. I also ignored losses, rain falling directly on the basin and any
+backwater from downstream. Under these assumptions the problem is a smooth single ODE, so the higher-order methods
+should show their full order of accuracy. The rating curve is only used up to about 1.41~m, which is still inside
+the bench range. Any error in $M$ from Q2 goes straight into $s(30)$, and the debris run shows how much that can
+matter.
+
+\subsection{Inputs and units}
+Time $t$ is in minutes and depth $s$ in metres. The initial depth is $s(0)=z_*=1.120000001227$~m and the inflow is
+$I(t)=6+3\sin(\pi t/30)$~m$^3$/min. The outflow is $M(s)=4.30000s^{1.48000}$~m$^3$/min. The run lasts 30~min,
+and the depth at $t=30$ must not exceed 1.3012~m.
+
+\subsection{Method}
+The ODE is $s'=f(t,s)$. Differentiating by hand gives:
+\begin{gather*}
+f=\frac{I(t)-M(s)}{A(s)},\quad A=35(4+2.8s),\qquad
+f_t=\frac{(3\pi/30)\cos(\pi t/30)}{A(s)},\\
+f_s=-\frac{ab\,s^{b-1}}{A(s)}-\frac{2.8\,f}{4+2.8s},\qquad s''=f_t+f_s f.
+\end{gather*}
+I implemented forward Euler, $s_{n+1}=s_n+hf_n$. The second-order Taylor method adds the curvature term,
+$s_{n+1}=s_n+hf_n+\tfrac{h^2}{2}(f_t+f_sf)_n$. Classical RK4 uses four slope evaluations per step, weighted
+1:2:2:1.
+
+\textit{First step with $N=12$ ($h=2.5$~min).} At $t=0$ the inflow is $I=6$, the outflow is $M(z_*)=5.08523645$ and
+the plan area is $A(z_*)=249.760000$~m$^2$. So $f_0=(6-5.08523645)/249.760000=0.0036625703$~m/min. The partial derivatives are
+$f_t=0.0012578446$ and $f_s=-0.0283420376$~min$^{-1}$, which give $s''_0=0.0011540399$~m/min$^2$.\\
+Euler: $s_1=1.120000001227+2.5\times0.0036625703=1.1291564269$~m.\\
+Taylor: $s_1=s_0+2.5f_0+3.125\,s''_0=1.1327628015$~m.
+
+\subsection{Results}
+The reference solution (RK4, 240 steps) gives $s(30)=1.3412199772$~m. As a check, doubling to 480 steps changes it by
+only $1.24\times10^{-12}$~m. SciPy's high-order solver at a tolerance of $10^{-12}$ differs by $1.31\times10^{-12}$~m.
+
+\begin{table}[H]\centering\small
+\caption{Q4 depth at $t=30$~min, error against the reference, and margin $1.3012-s_N(30)$, all in m.}\label{tab:q4}
+\begin{tabular}{@{}lcccc@{}}\toprule
+Method & $N$ & $s_N(30)$ & Error & Margin \\\midrule
+Euler & 12 & 1.3508268275 & $9.61\times10^{-3}$ & $-$0.049627 \\
+Taylor-2 & 12 & 1.3427342547 & $1.51\times10^{-3}$ & $-$0.041534 \\
+RK4 & 12 & 1.3412202018 & $2.25\times10^{-7}$ & $-$0.040020 \\
+Euler & 24 & 1.3461121181 & $4.89\times10^{-3}$ & $-$0.044912 \\
+Taylor-2 & 24 & 1.3415844087 & $3.64\times10^{-4}$ & $-$0.040384 \\
+RK4 & 24 & 1.3412199908 & $1.36\times10^{-8}$ & $-$0.040020 \\
+\bottomrule\end{tabular}
+
+\medskip
+\begin{tabular}{@{}lcccc@{}}\toprule
+Method & Error, $N=12$ & Error, $N=24$ & Ratio & Observed order \\\midrule
+Euler & $9.61\times10^{-3}$ & $4.89\times10^{-3}$ & 1.964 & 0.974 \\
+Taylor-2 & $1.51\times10^{-3}$ & $3.64\times10^{-4}$ & 4.155 & 2.055 \\
+RK4 & $2.25\times10^{-7}$ & $1.36\times10^{-8}$ & 16.536 & 4.047 \\
+\bottomrule\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.94\textwidth]{../figures/fig5_q4_transient_methods.png}
+\caption{Depth histories from Euler, Taylor and RK4 with (a) 12 steps and (b) 24 steps, against the 240-step
+reference.}\label{fig:q4m}
+\end{figure}
+
+\textit{Quadrature.} On the 24-step RK4 grid, the volume of water discharged, $\int_0^{30}M(s)\,dt$, comes out at
+179.640448~m$^3$ with the trapezoidal rule and 179.645909~m$^3$ with Simpson's 1/3 rule. The difference is $-5.461\times10^{-3}$~m$^3$.
+For the state closure check I computed $R_Q=s_{24}(30)-s(0)-Q[f]$, which gave $R_{\text{trap}}=$ $2.930\times10^{-4}$~m and
+$R_{\text{Simpson}}=$ $-3.234\times10^{-7}$~m.
+
+These two integrals measure different things. $\int M\,dt$ is the volume of water that left through the outlet,
+in m$^3$. $\int f\,dt$ is the change in water depth, in metres, and it comes from the net rate $(I-M)/A(s)$. In
+this case the two are not proportional, because the plan area grows by about 9\,\% during the run and $f$ also
+includes the inflow. As a separate check on the volumes, the inflow (237.2959~m$^3$ by Simpson, 237.2958 exactly)
+minus the outflow gives 57.6500~m$^3$. The change in stored volume from the geometry is 57.6499~m$^3$, so the two
+agree.
+
+\textit{Debris run.} Before running it I expected the final depth to go up. If the outlet only passes 85\,\% of
+its normal flow at every depth, the net inflow is larger for the whole storm. The higher water level pushes a bit
+more water through the outlet, which slows the rise down, but it cannot reverse it. The 24-step RK4 run gave
+$s(30)=1.4133114908$~m, which confirms this.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.74\textwidth]{../figures/fig6_q4_debris_comparison.png}
+\caption{Normal outlet and outlet with debris ($0.85M$) on the same 24-step RK4 grid.}\label{fig:q4d}
+\end{figure}
+\begin{table}[H]\centering\small
+\caption{Q4 terminal margins against the 1.3012~m limit.}\label{tab:q4d}
+\begin{tabular}{@{}lccc@{}}\toprule
+Case & $s(30)$ (m) & Margin (m) & Requirement \\\midrule
+Normal outlet, 240-step reference (used for the decision) & 1.3412199772 & $-$0.040020 & not met \\
+Normal outlet, 24 steps (used for the comparison) & 1.3412199908 & $-$0.040020 & not met \\
+Debris $0.85M$, 24 steps & 1.4133114908 & $-$0.112111 & not met \\
+\bottomrule\end{tabular}
+\end{table}
+
+\subsection{Observations}
+\begin{enumerate}[itemsep=2pt,topsep=2pt]
+\item Halving the step size reduced Euler's error by a factor of 1.96, Taylor's by 4.16 and RK4's by
+16.54. These factors correspond to observed orders of 0.97, 2.05 and 4.05, as expected for
+first-, second- and fourth-order methods. No two methods gave the same answer, and none of them got close to
+machine precision. Even 24-step RK4 is $1.36\times10^{-8}$~m from the reference, well above the $10^{-12}$ level. The only
+result with an error large enough to notice is 12-step Euler ($9.61\times10^{-3}$~m), which is about a quarter of the
+0.04~m exceedance. Every method gives the same pass/fail answer.
+\item The trapezoidal closure residual ($2.930\times10^{-4}$~m) is about 906 times the Simpson one ($-3.234\times10^{-7}$~m). The RK4
+states are accurate to about $10^{-8}$, so these residuals mostly measure the error of the quadrature rule on a
+1.25-minute grid, which is $O(h^2)$ for the trapezoidal rule and $O(h^4)$ for Simpson's. The Simpson residual of
+0.3~$\mu$m confirms independently that the computed trajectory satisfies the ODE. For the discharged volume, the
+gap between the two rules ($-5.461\times10^{-3}$~m$^3$) is negligible compared with the 180~m$^3$ total.
+\end{enumerate}
+
+\subsection{Conclusion}
+The basin does not meet the terminal-depth requirement, either with a normal outlet or with debris. With a normal
+outlet the reference margin is $-$0.0400~m. The level passes 1.3012~m at about $t=18.97$~min and peaks at
+1.3437~m near $t=27.88$~min. With debris the margin is $-$0.1121~m. Debris raises the final depth by
+72~mm, which is $5.3\times10^{6}$ times the numerical error of the 24-step baseline ($1.36\times10^{-8}$~m). A finer grid
+will not change the outcome. To change the answer you would need different inputs or a different model.
+
+As an extra step beyond the brief, I used bisection on the reference model to find the starting depth that just
+meets the limit. It is 1.0212~m with a normal outlet and 0.8636~m with debris.
+
+To separate model error from numerical error, I would log the basin level (with the calibrated transmitter from
+Q3) and the outlet flow (with a portable flume or an ultrasonic meter) during a real shower, and then rerun the
+model with the measured inflow. The step-halving test already shows that the numerical error is below
+$10^{-8}$~m, so any mismatch with real data would point to the model, most likely the values of $a$ and $b$.
+
+%======================================================================
+\section{Q5: Forecasting the next operating week}
+
+\subsection{Assumption}
+I assumed that the daily transfers follow a stable weekly pattern with a slow linear upward trend, and that the
+random part is normally distributed with constant variance. In other words, the next week is expected to look
+like the last few weeks. Under this assumption, maximum likelihood gives sensible point forecasts and approximate
+95\,\% intervals. The weakness is that a sudden change, like the dip in week 9, cannot be predicted. It shows up
+as a run of errors that all have the same sign, which is exactly what happened in the replay.
+
+\subsection{Inputs and units}
+The data are 84 daily transfers in m$^3$, from Monday 31 August to Sunday 22 November 2026, with no gaps
+(\texttt{record\_1.csv}). Days 1--70 are for training and days 71--84 for testing. The daily transfer capacity
+is 342.5~m$^3$ (an upper limit). For my replay, $n=49+j=53$.
+
+\subsection{Method}
+For all three models I used the \texttt{ARIMA} class in statsmodels 0.15.0, which estimates the parameters by
+exact maximum likelihood through a Kalman filter (L-BFGS optimiser, up to 2000 iterations). As the brief asks,
+each model includes a mean term in its stationary form:
+\begin{itemize}[itemsep=0pt,topsep=2pt]
+\item ARMA$(1,1)$ includes a constant;
+\item ARIMA$(1,1,1)$ includes a linear trend, which becomes a constant drift after differencing;
+\item the seasonal model includes a linear trend $\beta t$, which becomes a constant of $7\beta$ after the
+weekly difference.
+\end{itemize}
+The residual autocorrelations leave out the first few residuals that are affected by the differencing.
+
+In the training data, the lag-1 autocorrelation is $\rho_1=0.4138$ and the lag-7 autocorrelation is
+$\rho_7=0.8644$. The training weekday means are (m$^3$): Mon 291.1, Tue 304.5, Wed 311.4, Thu 316.6, Fri 324.3, Sat 260.9, Sun 253.3.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.94\textwidth]{../figures/fig7_q5_series_weekdays.png}
+\caption{(a) The daily record, split into training and test periods, with the capacity line. (b) The average for
+each weekday in the training data.}\label{fig:q5s}
+\end{figure}
+
+\subsection{Results}
+\begin{table}[H]\centering\small
+\caption{Q5 models fitted to days 1--70. $r_1$ and $r_7$ are the residual autocorrelations at lags 1 and 7. The
+full model summaries are in Annexure B.5.}\label{tab:q5fit}
+\begin{tabularx}{\textwidth}{@{}lXcccc@{}}\toprule
+Model & Coefficients & Converged & $r_1$ & $r_7$ & AIC \\\midrule
+ARMA$(1,1)$ & mean $\mu$ = 294.6931, $\phi_1$ = $-$0.1628, $\theta_1$ = 0.9822, $\sigma^2$ = 434.7652 & yes & +0.005 & +0.769 & 634.8 \\
+ARIMA$(1,1,1)$ & trend/drift = $-$0.1360, $\phi_1$ = $-$0.5970, $\theta_1$ = 0.9998, $\sigma^2$ = 692.5679 & yes & $-$0.111 & +0.808 & 658.0 \\
+SARIMA$(1,0,1)(0,1,0)_7$ & trend/drift = 0.4092, $\phi_1$ = 0.5919, $\theta_1$ = $-$0.0204, $\sigma^2$ = 24.9576 & yes & +0.007 & $-$0.390 & 389.9 \\
+\bottomrule\end{tabularx}
+\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Q5 accuracy on days 71--84. Each method made one 14-day forecast from the end of day 70 (m$^3$).}\label{tab:q5val}
+\begin{tabular}{@{}lcc@{}}\toprule
+Method & MAE & RMSE \\\midrule
+ARMA$(1,1)$ & 26.597 & 28.824 \\
+ARIMA$(1,1,1)$ & 35.878 & 42.831 \\
+SARIMA$(1,0,1)(0,1,0)_7$ & 4.778 & 5.667 \\
+Seasonal naive (days 64--70 repeated) & 6.529 & 7.390 \\
+\bottomrule\end{tabular}
+\end{table}
+
+The seasonal model SARIMA$(1,0,1)(0,1,0)_7$ has both the lowest MAE (4.778) and the lowest RMSE
+(5.667), so I selected it. Its MAE is 26.8\,\% lower than the seasonal-naive benchmark. Its trend
+coefficient of 0.4092~m$^3$ per day means the series grows by about 2.864~m$^3$ from one week to the next.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.94\textwidth]{../figures/fig8_q5_forecast_validation.png}
+\caption{(a) Forecasts for the test fortnight from all four methods. (b) The forecast for 23--29 November 2026
+from the model refitted to all 84 days, with a 95\,\% interval.}\label{fig:q5f}
+\end{figure}
+
+\textit{Replay.} This is a look back at how the chosen model would have done at an earlier point. I refitted the
+same model to days 1--53 (up to Thursday 22 October) and forecast days 54--60 (Fri 23 Oct to
+Thu 29 Oct) in one run.
+
+\begin{table}[H]\centering\small
+\caption{Q5 replay with $n=49+j=53$ (m$^3$). Error is forecast minus actual.}\label{tab:q5rep}
+\begin{tabular}{@{}clccc@{}}\toprule
+Day & Date & Forecast & Actual & Error \\\midrule
+54 & Fri 23 Oct & 341.01 & 337.8 & +3.21 \\
+55 & Sat 24 Oct & 270.47 & 273.9 & $-$3.43 \\
+56 & Sun 25 Oct & 266.07 & 265.3 & +0.77 \\
+57 & Mon 26 Oct & 305.93 & 301.5 & +4.43 \\
+58 & Tue 27 Oct & 321.24 & 309.9 & +11.34 \\
+59 & Wed 28 Oct & 329.05 & 314.7 & +14.35 \\
+60 & Thu 29 Oct & 331.05 & 318.7 & +12.35 \\
+\bottomrule\end{tabular}
+\end{table}
+
+The replay MAE is 7.127~m$^3$ (RMSE 8.696). The biggest miss was on Wed 28 Oct 2026, where the forecast was
++14.35~m$^3$ too high. The data explain why. Week 9 (26 October to 1 November) is the only week in which every
+day came in below the same day of the week before (Monday $-0.6$, Tuesday $-7.5$, Wednesday $-10.5$, Thursday
+$-8.5$, Friday $-12.6$~m$^3$). The model assumes the coming week will look like last week plus a little growth, so
+it over-forecast the whole week. All four weekday errors in the replay are positive ($+4.4$, $+11.3$, $+14.3$,
+$+12.3$), which suggests a drop in level that week, not random scatter.
+
+\textit{Forecast for the coming week.} I refitted the model to all 84 days, and it converged. The trend is
+0.3892~m$^3$/day (2.724~m$^3$/week), with $\phi_1=0.5807$, $\theta_1=-0.0295$ and $\sigma^2=25.502$.
+
+\begin{table}[H]\centering\small
+\caption{Q5 forecast for 23--29 November 2026 (m$^3$). The margin is $342.5$ minus the forecast.}\label{tab:q5fc}
+\begin{tabular}{@{}clcccc@{}}\toprule
+Day & Date & Forecast & 95\,\% interval & Margin & Status \\\midrule
+85 & Mon 23 Nov 2026 & 309.07 & 299.2--319.0 & +33.43 & within \\
+86 & Tue 24 Nov 2026 & 323.48 & 312.2--334.8 & +19.02 & within \\
+87 & Wed 25 Nov 2026 & 330.79 & 319.1--342.5 & +11.71 & within \\
+88 & Thu 26 Nov 2026 & 330.03 & 318.2--341.9 & +12.47 & within \\
+89 & Fri 27 Nov 2026 & 344.41 & 332.5--356.3 & $-$1.91 & \textbf{exceeds} \\
+90 & Sat 28 Nov 2026 & 278.12 & 266.2--290.1 & +64.38 & within \\
+91 & Sun 29 Nov 2026 & 268.65 & 256.7--280.6 & +73.85 & within \\
+\bottomrule\end{tabular}
+\end{table}
+
+Only one day is forecast above the limit: Fri 27 Nov 2026 (344.41~m$^3$). It exceeds capacity by 1.91~m$^3$. The upper ends of the
+95\,\% intervals for Wednesday (342.52) and Thursday (341.91) are also at about the capacity.
+
+\subsection{Observations}
+\begin{enumerate}[itemsep=2pt,topsep=2pt]
+\item The weekly cycle dominates this data. $\rho_7=0.8644$ is twice $\rho_1=0.4138$, and the weekday means
+drop by 71~m$^3$ from Friday to Sunday. Neither non-seasonal model can capture this. Their residuals still have
+strong lag-7 correlation (+0.769 and +0.808), their forecasts are almost flat, and their MAEs
+(26.60 and 35.88) are 4 to 6 times the benchmark's. Both also have an MA coefficient close to 1
+(0.9822 and 0.9998), which is another sign that these models do not suit the data.
+\item The seasonal model beats the naive benchmark, but only by 26.8\,\% (MAE 4.778 against 6.529).
+Most of the gain comes from the trend term, since the naive method simply repeats a week that is already about
+3~m$^3$ out of date. The residual correlation at lag 7 is $-$0.390, which usually happens when the seasonal
+difference is not paired with a seasonal MA term. Adding a $(0,1,1)_7$ seasonal term would be the next thing to
+try. The replay MAE (7.127) was about 49\,\% higher than the validation MAE, so the model is noticeably less
+accurate when the pattern shifts.
+\end{enumerate}
+
+\subsection{Conclusion}
+For 23--29 November, every day is forecast to stay within the 342.5~m$^3$ limit except Fri 27 Nov, which exceeds
+it by 1.91~m$^3$. Wednesday and Thursday are close as well. The exceedance is smaller than one validation RMSE
+(5.667) and much smaller than the largest replay miss (+14.35), so it could easily not happen, but it should
+be planned for.
+
+I would arrange extra transfer capacity of about 15~m$^3$ (a temporary pump or a tanker) for Friday 27
+November. This comes from the point exceedance plus $1.645\times$ the validation RMSE, which gives 11.2 and
+rounds up to 15. Wednesday and Thursday should also be watched. Saturday and Sunday have plenty of spare
+capacity (64.4 and 73.9~m$^3$), but I would not deal with the excess by holding water in the basin until
+the weekend. Q4 shows the basin already lacks freeboard ($-$0.0400~m), and Q1 leaves only 10~mm below the
+starting-depth limit.
+
+%======================================================================
+\section*{Final recommendation}
+\addcontentsline{toc}{section}{Final recommendation}
+
+Looking at all five questions together, the static checks pass and the dynamic check fails. The starting depth of
+1.1200~m is within the 1.13~m limit, though only by 10~mm. The outlet model passed its held-out test with
++0.0182~m$^3$/min to spare, although its exponent is sensitive to the data. The transmitter calibration passed its
+check, but a 10~mV offset would use up 69.9\,\% of the Q1 margin. When I ran the shower, the basin finished
+40~mm above the 1.3012~m limit, and 112~mm above it with debris. These numbers are converged to
+about $10^{-8}$~m, so they reflect the model itself. The forecast also shows treatment transfers reaching capacity
+on Friday 27 November, so I cannot count on draining the basin faster than planned.
+
+The finding that should drive the next action is the Q4 exceedance. It is the only requirement that fails at the
+chosen operating point, and refining the numerics cannot remove it. Meeting the Q1 limit turns out to be necessary
+but not enough. In practice, I would lower the pre-storm set point to 1.0212~m or less. That means sending
+about 24.21~m$^3$ to treatment before the shower, which fits easily into Monday to Thursday, where the
+forecast leaves 12 to 33~m$^3$ of spare capacity each day. I would also have the outlet checked for debris before
+the storm.
+
+The uncertainty I am least comfortable with is the outlet rating curve, especially the exponent $b$. It rests on
+only two bench readings, and a 1\,\% change in one reading moves $b$ by 0.8458\,\%. The debris run shows that a
+15\,\% change in outflow moves the final depth by 72~mm. A realistic error in the rating curve could
+therefore be about as large as the 40~mm exceedance itself, and as large as the 100~mm draw-down I am
+recommending.
+
+The measurement that would reduce this uncertainty most is a proper field rating of the outlet. That means
+measuring level (with the calibrated transmitter) and discharge (with a portable flume or ultrasonic meter)
+together at several heads between 1.1 and 1.45~m, which is the range the basin actually reaches during the shower.
+If this can be logged through one real storm, the Q4 model can be checked directly against the measured level.
+
+%======================================================================
+\newpage
+\section*{Annexure A: Code, run command, software and inputs}
+\addcontentsline{toc}{section}{Annexure A: Code, run command, software and inputs}
+
+\textbf{How to run} (from the project folder, Python 3.12):
+\begin{lstlisting}[style=log]
+python -m pip install -r requirements.txt
+python src/solve_eoe358_set1.py      # runs Q1-Q5, writes figures/ and logs/ (console copy in logs/run_output.txt)
+python src/build_report.py           # optional: rebuilds this PDF from logs/results.json (needs pdflatex)
+\end{lstlisting}
+\textbf{Software versions.} Python 3.12.0, NumPy 2.4.6, pandas 3.1.1, statsmodels 0.15.0, Matplotlib 3.10.0,
+SciPy 1.15.1, on \texttt{Windows-11-10.0.26300-SP0}.
+
+\textbf{Input files.} \texttt{record\_1.csv} has 84 rows (\texttt{date,day,value}) and is an exact copy of the
+supplied \texttt{record\_1(in).csv}. The inputs for Q1--Q4 are constants from the question paper and are defined
+at the start of each question block in the script.
+
+\textbf{What is my own code and what is library code.} I wrote all the root finders, the Newton and chord
+solvers, Lagrange and Neville interpolation, the ODE steppers and the quadrature rules. Library routines are used
+only for solving the $2\times2$ linear systems (\texttt{numpy.linalg.solve}), the least-squares fits
+(\texttt{numpy.linalg.lstsq}), the time-series estimation (statsmodels), plotting (Matplotlib) and the
+cross-checks in Annexure C (SciPy).
+
+\subsection*{A.1 \; \texttt{src/solve\_eoe358\_set1.py}}
+\lstinputlisting[language=Python]{../src/solve_eoe358_set1.py}
+
+\newpage
+\section*{Annexure B: Iteration logs, diagnostics and plotted values}
+\addcontentsline{toc}{section}{Annexure B: Iteration logs, diagnostics and plotted values}
+\subsection*{B.1 \; Q1 iteration log (all five methods)}
+\lstinputlisting[style=log]{../logs/q1_iteration_log.txt}
+\subsection*{B.2 \; Q2 iteration log (chord, Newton, and Newton with the perturbed reading)}
+\lstinputlisting[style=log]{../logs/q2_iteration_log.txt}
+\subsection*{B.3 \; Q3 traces: Neville recurrence and leave-one-out regressions}
+\textbf{One Neville row, written out.} With $u_0=0.25$, $u_1=0.5$, $u_2=0.75$ and $u_*=0.5166666677$, the first
+column gives $Q_{1,1}=1.441825407981$ and $Q_{2,1}=1.437627536641$. Then
+\[
+Q_{2,2}=\frac{(u_*-0.25)\,Q_{2,1}-(u_*-0.75)\,Q_{1,1}}{0.75-0.25}=1.439586543257~\text{V}.
+\]
+\textbf{One leave-one-out regression, written out (quadratic, leaving out $u=1.00$).} Fitting to
+$u=\{0,0.25,0.5,0.75\}$ gives $V=0.4207450000+2.2387800000u-0.5468000000u^2$. At $u=1$ this predicts 2.1127250000~V, against a
+measured 2.1618~V, so the error is $-$49.07~mV.
+\lstinputlisting[style=log]{../logs/q3_traces.txt}
+\subsection*{B.4 \; Q4 plotted values, 24-step grid}
+Depths are in m. Full-precision values are in \texttt{logs/q4\_histories\_24.csv}.\\
+The 12-step grid is in \texttt{logs/q4\_histories.csv}.\\
+The 240-step reference is in \texttt{logs/q4\_reference\_rk4\_240.csv}.
+{\footnotesize\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}rcccccc@{}}\toprule
+$t$ (min) & Euler & Taylor-2 & RK4 & RK4 debris & $M(s_{\text{RK4}})$ (m$^3$/min) & $f(t,s_{\text{RK4}})$ (m/min) \\\midrule\endhead
+0.00 & 1.12000000 & 1.12000000 & 1.12000000 & 1.12000000 & 5.085236 & 0.00366257 \\
+1.25 & 1.12457821 & 1.12547981 & 1.12546659 & 1.12923220 & 5.122014 & 0.00507226 \\
+2.50 & 1.13095063 & 1.13267735 & 1.13264584 & 1.14007618 & 5.170443 & 0.00639848 \\
+3.75 & 1.13901108 & 1.14147178 & 1.14141758 & 1.15241655 & 5.229816 & 0.00761630 \\
+5.00 & 1.14862141 & 1.15171264 & 1.15163213 & 1.16610861 & 5.299231 & 0.00870351 \\
+6.25 & 1.15961492 & 1.16322355 & 1.16311393 & 1.18098198 & 5.377611 & 0.00964101 \\
+7.50 & 1.17180038 & 1.17580638 & 1.17566571 & 1.19684475 & 5.463722 & 0.01041317 \\
+8.75 & 1.18496649 & 1.18924571 & 1.18907291 & 1.21348782 & 5.556189 & 0.01100799 \\
+10.00 & 1.19888658 & 1.20331352 & 1.20310830 & 1.23068944 & 5.653527 & 0.01141720 \\
+11.25 & 1.21332343 & 1.21777374 & 1.21753660 & 1.24821972 & 5.754159 & 0.01163619 \\
+12.50 & 1.22803402 & 1.23238687 & 1.23211901 & 1.26584512 & 5.856449 & 0.01166387 \\
+13.75 & 1.24277414 & 1.24691426 & 1.24661749 & 1.28333259 & 5.958729 & 0.01150255 \\
+15.00 & 1.25730274 & 1.26112216 & 1.26079883 & 1.30045359 & 6.059325 & 0.01115759 \\
+16.25 & 1.27138589 & 1.27478543 & 1.27443834 & 1.31698768 & 6.156591 & 0.01063721 \\
+17.50 & 1.28480048 & 1.28769090 & 1.28732321 & 1.33272584 & 6.248936 & 0.00995215 \\
+18.75 & 1.29733739 & 1.29964030 & 1.29925548 & 1.34747335 & 6.334851 & 0.00911538 \\
+20.00 & 1.30880438 & 1.31045292 & 1.31005464 & 1.36105242 & 6.412934 & 0.00814181 \\
+21.25 & 1.31902848 & 1.31996778 & 1.31955988 & 1.37330434 & 6.481918 & 0.00704799 \\
+22.50 & 1.32785810 & 1.32804554 & 1.32763196 & 1.38409139 & 6.540688 & 0.00585185 \\
+23.75 & 1.33516469 & 1.33457005 & 1.33415481 & 1.39329838 & 6.588305 & 0.00457246 \\
+25.00 & 1.34084410 & 1.33944962 & 1.33903671 & 1.40083391 & 6.624015 & 0.00322973 \\
+26.25 & 1.34481766 & 1.34261789 & 1.34221131 & 1.40663130 & 6.647271 & 0.00184424 \\
+27.50 & 1.34703290 & 1.34403458 & 1.34363825 & 1.41064931 & 6.657733 & 0.00043701 \\
+28.75 & 1.34746402 & 1.34368584 & 1.34330361 & 1.41287251 & 6.655279 & $-$0.00097076 \\
+30.00 & 1.34611212 & 1.34158441 & 1.34121999 & 1.41331149 & 6.640006 & $-$0.00235782 \\
+\bottomrule\end{longtable}}
+\subsection*{B.5 \; Q5 validation forecasts and model summaries}
+\lstinputlisting[style=log]{../logs/q5_validation_forecasts.csv}
+\lstinputlisting[style=log]{../logs/q5_model_summaries.txt}
+\subsection*{B.6 \; Console output of the full run}
+\lstinputlisting[style=log]{../logs/run_output.txt}
+
+\newpage
+\section*{Annexure C: Independent checks, changed-condition runs and references}
+\addcontentsline{toc}{section}{Annexure C: Independent checks, changed-condition runs and references}
+\subsection*{C.1 \; Independent checks with SciPy}
+I used SciPy and \texttt{numpy.polyfit} only to check my own implementations. None of these values are used in
+the answers.
+\begin{table}[H]\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{}}\toprule
+Quantity & Independent routine & Difference from my result \\\midrule
+Q1 root $z_*$ & \texttt{brentq}, xtol $10^{-15}$ (gives 1.120000000000) & $1.23\times10^{-9}$ \\
+Q2 $a$ / $b$ & \texttt{fsolve} & $1.31\times10^{-13}$ / $3.12\times10^{-13}$ \\
+Q3 $P_2(u_*)$ & \texttt{scipy.interpolate.lagrange} & 0 (bit-identical) \\
+Q3 LS coefficients, deg 1 / 2 & \texttt{numpy.polyfit} & $4.44\times10^{-16}$ / $2.05\times10^{-15}$ \\
+Q4 $s(30)$ & \texttt{solve\_ivp} DOP853, rtol $10^{-12}$ (gives 1.341219977204) & $1.31\times10^{-12}$ \\
+Q4 discharge, trap / Simpson & \texttt{trapezoid} / \texttt{simpson} & $5.68\times10^{-14}$ / $2.84\times10^{-14}$ \\
+\bottomrule\end{tabular}
+\end{table}
+The Q1 difference is below the $10^{-8}$ stopping tolerance, as expected.
+Checks done by hand: the first Newton update in Section 1.4 ($z_1=1.1200791$~m), the first Euler and Taylor steps
+in Section 4.3, and the direct two-point fit $b=\ln(y_2/y_1)/\ln(w_2/w_1)=1.4799997127$, $a=y_1/w_1^b=4.3000003544$.
+
+\subsection*{C.2 \; Changed-condition runs}
+\textbf{Q2, second reading raised by 1\,\%} ($y_2=8.307698$). Newton converged in 3 updates (log in B.2) to
+$a=4.31924100$ ($+$0.4475\,\%) and $b=1.49251696$ ($+$0.8458\,\%), so $b$ is 1.89 times more sensitive.
+
+\textbf{Q4, outlet reduced to $0.85M(s)$ by debris.} RK4 with 24 steps gives $s(30)=1.4133114908$~m and a margin of
+$-$0.112111~m. The volume discharged (Simpson) falls to 159.8228~m$^3$ from 179.645909~m$^3$, and the starting depth
+needed to meet the limit drops from 1.0212 to 0.8636~m. The full history is in the \texttt{rk4\_24\_debris}
+column in B.4.
+
+\subsection*{C.3 \; References}
+\begin{enumerate}[itemsep=0pt]
+\item EOE358 Set 1 question paper, \texttt{NM\_Modeling\_Yashas\_Hombal.pdf}, Chanakya University, 2026--27.
+\item S.~C. Chapra and R.~P. Canale, \emph{Numerical Methods for Engineers}, McGraw-Hill.
+\item R.~L. Burden and J.~D. Faires, \emph{Numerical Analysis}, Cengage.
+\item R.~J. Hyndman and G. Athanasopoulos, \emph{Forecasting: Principles and Practice}, 3rd ed., OTexts.
+\item S. Seabold and J. Perktold, ``statsmodels: Econometric and statistical modeling with Python'', Proc.\ SciPy 2010.
+\end{enumerate}
+
+\end{document}
